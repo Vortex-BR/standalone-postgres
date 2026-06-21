@@ -1,0 +1,327 @@
+{
+  "name": "Disparo de mensagens - Campaign Hub",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "campaign-hub-dispatch",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "webhook",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [-900, 0]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.CAMPAIGN_HUB_URL.replace(/\\/$/, '') + '/api/v1/dispatch/config?campaignId=' + encodeURIComponent($('Webhook').item.json.body.campaignId) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.CAMPAIGN_HUB_AUTOMATION_TOKEN }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "config",
+      "name": "Buscar configuração",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-680, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CAMPAIGN_HUB_URL.replace(/\\/$/, '') + '/api/v1/dispatch/next' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.CAMPAIGN_HUB_AUTOMATION_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({ campaignId: $('Webhook').item.json.body.campaignId, workerId: $execution.id }) }}",
+        "options": {}
+      },
+      "id": "next",
+      "name": "Buscar próximo contato",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-460, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.data.hasNext }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "has-next",
+      "name": "Tem próximo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [-240, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $json.data;\nreturn [{ json: { ...item, evolutionInstance: $('Buscar configuração').item.json.data.evolutionInstance } }];"
+      },
+      "id": "prepare",
+      "name": "Preparar envio",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-20, -120]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ Boolean($json.message.text) }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ]
+        }
+      },
+      "id": "has-text",
+      "name": "Tem texto?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [200, -120]
+    },
+    {
+      "parameters": {
+        "resource": "messages-api",
+        "instanceName": "={{ $('Preparar envio').item.json.evolutionInstance }}",
+        "remoteJid": "={{ $('Preparar envio').item.json.contact.normalizedPhone }}",
+        "messageText": "={{ $('Preparar envio').item.json.message.text }}",
+        "options_message": {}
+      },
+      "id": "send-text",
+      "name": "Enviar texto",
+      "type": "n8n-nodes-evolution-api.evolutionApi",
+      "typeVersion": 1,
+      "position": [420, -220],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ Boolean($('Preparar envio').item.json.message.image?.url) }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ]
+        }
+      },
+      "id": "has-image",
+      "name": "Tem imagem?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [640, -120]
+    },
+    {
+      "parameters": {
+        "resource": "messages-api",
+        "operation": "send-image",
+        "instanceName": "={{ $('Preparar envio').item.json.evolutionInstance }}",
+        "remoteJid": "={{ $('Preparar envio').item.json.contact.normalizedPhone }}",
+        "media": "={{ $('Preparar envio').item.json.message.image.url }}",
+        "caption": "={{ $('Preparar envio').item.json.message.image.context || '' }}",
+        "options_message": {}
+      },
+      "id": "send-image",
+      "name": "Enviar imagem",
+      "type": "n8n-nodes-evolution-api.evolutionApi",
+      "typeVersion": 1,
+      "position": [860, -220],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ Boolean($('Preparar envio').item.json.message.audio?.url) }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ]
+        }
+      },
+      "id": "has-audio",
+      "name": "Tem áudio?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [1080, -120]
+    },
+    {
+      "parameters": {
+        "resource": "messages-api",
+        "operation": "send-audio",
+        "instanceName": "={{ $('Preparar envio').item.json.evolutionInstance }}",
+        "remoteJid": "={{ $('Preparar envio').item.json.contact.normalizedPhone }}",
+        "media": "={{ $('Preparar envio').item.json.message.audio.url }}",
+        "options_message": {}
+      },
+      "id": "send-audio",
+      "name": "Enviar áudio",
+      "type": "n8n-nodes-evolution-api.evolutionApi",
+      "typeVersion": 1,
+      "position": [1300, -220],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ Boolean($('Preparar envio').item.json.message.video?.url) }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ]
+        }
+      },
+      "id": "has-video",
+      "name": "Tem vídeo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [1520, -120]
+    },
+    {
+      "parameters": {
+        "resource": "messages-api",
+        "operation": "send-video",
+        "instanceName": "={{ $('Preparar envio').item.json.evolutionInstance }}",
+        "remoteJid": "={{ $('Preparar envio').item.json.contact.normalizedPhone }}",
+        "media": "={{ $('Preparar envio').item.json.message.video.url }}",
+        "caption": "={{ $('Preparar envio').item.json.message.video.context || '' }}",
+        "options_message": {}
+      },
+      "id": "send-video",
+      "name": "Enviar vídeo",
+      "type": "n8n-nodes-evolution-api.evolutionApi",
+      "typeVersion": 1,
+      "position": [1740, -220],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CAMPAIGN_HUB_URL.replace(/\\/$/, '') + '/api/v1/dispatch/result' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.CAMPAIGN_HUB_AUTOMATION_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({ campaignId: $('Preparar envio').item.json.campaign.id, contactId: $('Preparar envio').item.json.contact.id, messageVariationId: $('Preparar envio').item.json.message.id, attemptId: $('Preparar envio').item.json.attemptId, status: 'sent', evolutionResponse: $json }) }}"
+      },
+      "id": "success",
+      "name": "Registrar sucesso",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1960, -100]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CAMPAIGN_HUB_URL.replace(/\\/$/, '') + '/api/v1/dispatch/result' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.CAMPAIGN_HUB_AUTOMATION_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({ campaignId: $('Preparar envio').item.json.campaign.id, contactId: $('Preparar envio').item.json.contact.id, messageVariationId: $('Preparar envio').item.json.message.id, attemptId: $('Preparar envio').item.json.attemptId, status: 'failed', error: $json.message || 'Falha no node Evolution', evolutionResponse: $json }) }}"
+      },
+      "id": "failure",
+      "name": "Registrar falha",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1960, 140]
+    },
+    {
+      "parameters": {
+        "amount": "={{ Math.floor(Math.random() * ($('Preparar envio').item.json.campaign.maxSec - $('Preparar envio').item.json.campaign.minSec + 1)) + $('Preparar envio').item.json.campaign.minSec }}",
+        "unit": "seconds"
+      },
+      "id": "wait",
+      "name": "Aguardar intervalo",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [2180, 0]
+    },
+    {
+      "parameters": {},
+      "id": "end",
+      "name": "Encerrar",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [-20, 140]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Buscar configuração", "type": "main", "index": 0 }]] },
+    "Buscar configuração": { "main": [[{ "node": "Buscar próximo contato", "type": "main", "index": 0 }]] },
+    "Buscar próximo contato": { "main": [[{ "node": "Tem próximo?", "type": "main", "index": 0 }]] },
+    "Tem próximo?": { "main": [[{ "node": "Preparar envio", "type": "main", "index": 0 }], [{ "node": "Encerrar", "type": "main", "index": 0 }]] },
+    "Preparar envio": { "main": [[{ "node": "Tem texto?", "type": "main", "index": 0 }]] },
+    "Tem texto?": { "main": [[{ "node": "Enviar texto", "type": "main", "index": 0 }], [{ "node": "Tem imagem?", "type": "main", "index": 0 }]] },
+    "Enviar texto": { "main": [[{ "node": "Tem imagem?", "type": "main", "index": 0 }], [{ "node": "Registrar falha", "type": "main", "index": 0 }]] },
+    "Tem imagem?": { "main": [[{ "node": "Enviar imagem", "type": "main", "index": 0 }], [{ "node": "Tem áudio?", "type": "main", "index": 0 }]] },
+    "Enviar imagem": { "main": [[{ "node": "Tem áudio?", "type": "main", "index": 0 }], [{ "node": "Registrar falha", "type": "main", "index": 0 }]] },
+    "Tem áudio?": { "main": [[{ "node": "Enviar áudio", "type": "main", "index": 0 }], [{ "node": "Tem vídeo?", "type": "main", "index": 0 }]] },
+    "Enviar áudio": { "main": [[{ "node": "Tem vídeo?", "type": "main", "index": 0 }], [{ "node": "Registrar falha", "type": "main", "index": 0 }]] },
+    "Tem vídeo?": { "main": [[{ "node": "Enviar vídeo", "type": "main", "index": 0 }], [{ "node": "Registrar sucesso", "type": "main", "index": 0 }]] },
+    "Enviar vídeo": { "main": [[{ "node": "Registrar sucesso", "type": "main", "index": 0 }], [{ "node": "Registrar falha", "type": "main", "index": 0 }]] },
+    "Registrar sucesso": { "main": [[{ "node": "Aguardar intervalo", "type": "main", "index": 0 }]] },
+    "Registrar falha": { "main": [[{ "node": "Aguardar intervalo", "type": "main", "index": 0 }]] },
+    "Aguardar intervalo": { "main": [[{ "node": "Buscar próximo contato", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "5aa2c62f-3e1f-4ab8-a599-e965865a405b",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

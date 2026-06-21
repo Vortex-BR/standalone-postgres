@@ -1,0 +1,14 @@
+node_modules
+dist
+.git
+.worktrees
+.env
+.env.local
+*.zip
+*.exe
+*.log
+coverage
+tmp
+storage
+.DS_Store
+wp-media-optimizer

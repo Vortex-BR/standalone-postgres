@@ -1,0 +1,423 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  admin
+  user
+}
+
+enum CampaignStatus {
+  draft
+  ready
+  running
+  paused
+  completed
+  failed
+  cancelled
+}
+
+enum ContactStatus {
+  pending
+  processing
+  sent
+  failed
+  skipped
+  blocked
+  invalid
+}
+
+enum ConsentStatus {
+  unknown
+  consented
+  not_consented
+}
+
+enum LeadTemperature {
+  hot
+  warm
+  cold
+  unknown
+}
+
+enum MediaKind {
+  image
+  audio
+  video
+  document
+}
+
+enum DispatchJobStatus {
+  queued
+  running
+  paused
+  completed
+  failed
+  cancelled
+}
+
+enum DispatchAttemptStatus {
+  processing
+  sent
+  failed
+}
+
+enum ImportBatchStatus {
+  preview
+  confirmed
+  expired
+}
+
+enum ImportRowStatus {
+  valid
+  invalid
+  duplicate
+}
+
+enum CampaignEventType {
+  campaign_created
+  campaign_updated
+  campaign_started
+  campaign_paused
+  campaign_resumed
+  campaign_completed
+  campaign_cancelled
+  contact_imported
+  contact_processing
+  contact_sent
+  contact_failed
+  contact_skipped
+  contact_invalid
+  webhook_triggered
+  dispatch_next
+  dispatch_result
+  n8n_response
+  evolution_response
+  media_uploaded
+  error
+}
+
+model User {
+  id           String         @id @default(uuid()) @db.Uuid
+  name         String
+  email        String         @unique
+  passwordHash String         @map("password_hash")
+  role         UserRole       @default(user)
+  isActive     Boolean        @default(true) @map("is_active")
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+  sessions     Session[]
+  config       UserConfig?
+  campaigns    Campaign[]
+  links        CampaignLink[]
+  mediaAssets  MediaAsset[]
+  importBatches ContactImportBatch[]
+
+  @@map("users")
+}
+
+model Session {
+  id        String    @id @default(uuid()) @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  userId    String    @map("user_id") @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  ipAddress String?   @map("ip_address")
+  userAgent String?   @map("user_agent")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model GlobalSettings {
+  id                        String   @id @default(uuid()) @db.Uuid
+  evolutionBaseUrl          String?  @map("evolution_base_url")
+  evolutionApiKeyEncrypted  String?  @map("evolution_api_key_encrypted")
+  n8nWebhookBaseUrl         String?  @map("n8n_webhook_base_url")
+  n8nApiKeyEncrypted        String?  @map("n8n_api_key_encrypted")
+  automationTokenEncrypted  String?  @map("automation_token_encrypted")
+  defaultMinSec             Int      @default(75) @map("default_min_sec")
+  defaultMaxSec             Int      @default(120) @map("default_max_sec")
+  defaultMaxAttempts        Int      @default(3) @map("default_max_attempts")
+  createdAt                 DateTime @default(now()) @map("created_at")
+  updatedAt                 DateTime @updatedAt @map("updated_at")
+
+  @@map("global_settings")
+}
+
+model UserConfig {
+  id                 String   @id @default(uuid()) @db.Uuid
+  userId             String   @unique @map("user_id") @db.Uuid
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workflowId         String?  @map("workflow_id")
+  webhookPath        String?  @map("webhook_path")
+  resolvedWebhookUrl String?  @map("resolved_webhook_url")
+  evolutionInstance  String?  @map("evolution_instance")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  @@map("user_configs")
+}
+
+model Campaign {
+  id              String         @id @default(uuid()) @db.Uuid
+  userId          String         @map("user_id") @db.Uuid
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name            String
+  description     String?
+  deliveryProfile String?        @map("delivery_profile")
+  minSec          Int            @default(75) @map("min_sec")
+  maxSec          Int            @default(120) @map("max_sec")
+  safeModeEnabled Boolean        @default(true) @map("safe_mode_enabled")
+  status          CampaignStatus @default(draft)
+  totalContacts   Int            @default(0) @map("total_contacts")
+  totalPending    Int            @default(0) @map("total_pending")
+  totalProcessing Int            @default(0) @map("total_processing")
+  totalSent       Int            @default(0) @map("total_sent")
+  totalFailed     Int            @default(0) @map("total_failed")
+  totalSkipped    Int            @default(0) @map("total_skipped")
+  totalInvalid    Int            @default(0) @map("total_invalid")
+  totalBlocked    Int            @default(0) @map("total_blocked")
+  startedAt       DateTime?      @map("started_at")
+  pausedAt        DateTime?      @map("paused_at")
+  resumedAt       DateTime?      @map("resumed_at")
+  completedAt     DateTime?      @map("completed_at")
+  cancelledAt     DateTime?      @map("cancelled_at")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+  contacts        CampaignContact[]
+  messages        MessageVariation[]
+  links           CampaignLink[]
+  mediaAssets     MediaAsset[]
+  jobs            DispatchJob[]
+  logs            CampaignLog[]
+  attempts        DispatchAttempt[]
+  importBatches   ContactImportBatch[]
+
+  @@index([userId])
+  @@index([status])
+  @@map("campaigns")
+}
+
+model CampaignContact {
+  id                  String          @id @default(uuid()) @db.Uuid
+  campaignId          String          @map("campaign_id") @db.Uuid
+  campaign            Campaign        @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  name                String
+  phone               String
+  normalizedPhone     String          @map("normalized_phone")
+  email               String?
+  source              String?
+  tags                Json            @default("[]") @db.JsonB
+  customFields        Json            @default("{}") @map("custom_fields") @db.JsonB
+  consentStatus       ConsentStatus   @default(unknown) @map("consent_status")
+  leadTemperature     LeadTemperature @default(unknown) @map("lead_temperature")
+  status              ContactStatus   @default(pending)
+  attempts            Int             @default(0)
+  maxAttempts         Int             @default(3) @map("max_attempts")
+  lastAttemptAt       DateTime?       @map("last_attempt_at")
+  processingStartedAt DateTime?       @map("processing_started_at")
+  sentAt              DateTime?       @map("sent_at")
+  lastError           String?         @map("last_error")
+  optOut              Boolean         @default(false) @map("opt_out")
+  optOutAt            DateTime?       @map("opt_out_at")
+  createdAt           DateTime        @default(now()) @map("created_at")
+  updatedAt           DateTime        @updatedAt @map("updated_at")
+  logs                CampaignLog[]
+  attemptsLog         DispatchAttempt[]
+  currentForJobs      DispatchJob[]   @relation("CurrentContact")
+
+  @@unique([campaignId, normalizedPhone])
+  @@index([campaignId])
+  @@index([normalizedPhone])
+  @@index([status])
+  @@index([campaignId, status])
+  @@map("campaign_contacts")
+}
+
+model MessageVariation {
+  id                 String       @id @default(uuid()) @db.Uuid
+  campaignId         String       @map("campaign_id") @db.Uuid
+  campaign           Campaign     @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  name               String
+  text               String?
+  weight             Int          @default(1)
+  active             Boolean      @default(true)
+  audioMediaId       String?      @map("audio_media_id") @db.Uuid
+  audioMedia         MediaAsset?  @relation("MessageAudio", fields: [audioMediaId], references: [id], onDelete: SetNull)
+  imageMediaId       String?      @map("image_media_id") @db.Uuid
+  imageMedia         MediaAsset?  @relation("MessageImage", fields: [imageMediaId], references: [id], onDelete: SetNull)
+  videoMediaId       String?      @map("video_media_id") @db.Uuid
+  videoMedia         MediaAsset?  @relation("MessageVideo", fields: [videoMediaId], references: [id], onDelete: SetNull)
+  linkId             String?      @map("link_id") @db.Uuid
+  link               CampaignLink? @relation(fields: [linkId], references: [id], onDelete: SetNull)
+  createdAt          DateTime     @default(now()) @map("created_at")
+  updatedAt          DateTime     @updatedAt @map("updated_at")
+  ownedMedia         MediaAsset[] @relation("MediaOwner")
+  dispatchAttempts   DispatchAttempt[]
+
+  @@index([campaignId])
+  @@map("message_variations")
+}
+
+model CampaignLink {
+  id              String             @id @default(uuid()) @db.Uuid
+  campaignId      String             @map("campaign_id") @db.Uuid
+  campaign        Campaign           @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  userId          String             @map("user_id") @db.Uuid
+  user            User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label           String
+  url             String
+  shortCode       String?            @unique @map("short_code")
+  trackingEnabled Boolean            @default(false) @map("tracking_enabled")
+  clicksCount     Int                @default(0) @map("clicks_count")
+  createdAt       DateTime           @default(now()) @map("created_at")
+  updatedAt       DateTime           @updatedAt @map("updated_at")
+  messages        MessageVariation[]
+
+  @@index([campaignId])
+  @@index([userId])
+  @@map("campaign_links")
+}
+
+model MediaAsset {
+  id                 String            @id @default(uuid()) @db.Uuid
+  userId             String            @map("user_id") @db.Uuid
+  user               User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  campaignId         String?           @map("campaign_id") @db.Uuid
+  campaign           Campaign?         @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  messageVariationId String?           @map("message_variation_id") @db.Uuid
+  messageVariation   MessageVariation? @relation("MediaOwner", fields: [messageVariationId], references: [id], onDelete: SetNull)
+  originalName       String            @map("original_name")
+  fileName           String            @unique @map("file_name")
+  mimeType           String            @map("mime_type")
+  fileSize           Int               @map("file_size")
+  storagePath        String            @map("storage_path")
+  publicUrl          String?           @map("public_url")
+  kind               MediaKind
+  context            String?
+  checksum           String
+  createdAt          DateTime          @default(now()) @map("created_at")
+  updatedAt          DateTime          @updatedAt @map("updated_at")
+  audioFor           MessageVariation[] @relation("MessageAudio")
+  imageFor           MessageVariation[] @relation("MessageImage")
+  videoFor           MessageVariation[] @relation("MessageVideo")
+
+  @@index([userId])
+  @@index([campaignId])
+  @@map("media_assets")
+}
+
+model DispatchJob {
+  id               String            @id @default(uuid()) @db.Uuid
+  campaignId       String            @map("campaign_id") @db.Uuid
+  campaign         Campaign          @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  status           DispatchJobStatus @default(queued)
+  lockedBy         String?           @map("locked_by")
+  lockedAt         DateTime?         @map("locked_at")
+  currentContactId String?           @map("current_contact_id") @db.Uuid
+  currentContact   CampaignContact?  @relation("CurrentContact", fields: [currentContactId], references: [id], onDelete: SetNull)
+  processedCount   Int               @default(0) @map("processed_count")
+  lastError        String?           @map("last_error")
+  createdAt        DateTime          @default(now()) @map("created_at")
+  updatedAt        DateTime          @updatedAt @map("updated_at")
+  logs             CampaignLog[]
+
+  @@index([campaignId])
+  @@index([status])
+  @@map("dispatch_jobs")
+}
+
+model CampaignLog {
+  id          String            @id @default(uuid()) @db.Uuid
+  campaignId  String            @map("campaign_id") @db.Uuid
+  campaign    Campaign          @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  contactId   String?           @map("contact_id") @db.Uuid
+  contact     CampaignContact?  @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  jobId       String?           @map("job_id") @db.Uuid
+  job         DispatchJob?      @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  actorUserId String?           @map("actor_user_id") @db.Uuid
+  eventType   CampaignEventType @map("event_type")
+  status      String?
+  message     String
+  rawPayload  Json?             @map("raw_payload") @db.JsonB
+  createdAt   DateTime          @default(now()) @map("created_at")
+
+  @@index([campaignId, createdAt])
+  @@index([contactId])
+  @@map("campaign_logs")
+}
+
+model DispatchAttempt {
+  id                 String                @id @default(uuid()) @db.Uuid
+  campaignId         String                @map("campaign_id") @db.Uuid
+  campaign           Campaign              @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  contactId          String                @map("contact_id") @db.Uuid
+  contact            CampaignContact       @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  messageVariationId String?               @map("message_variation_id") @db.Uuid
+  messageVariation   MessageVariation?     @relation(fields: [messageVariationId], references: [id], onDelete: SetNull)
+  attemptNumber      Int                   @map("attempt_number")
+  status             DispatchAttemptStatus @default(processing)
+  requestPayload     Json?                 @map("request_payload") @db.JsonB
+  evolutionResponse  Json?                 @map("evolution_response") @db.JsonB
+  n8nResponse        Json?                 @map("n8n_response") @db.JsonB
+  errorMessage       String?               @map("error_message")
+  startedAt          DateTime              @default(now()) @map("started_at")
+  finishedAt         DateTime?             @map("finished_at")
+  createdAt          DateTime              @default(now()) @map("created_at")
+
+  @@index([campaignId])
+  @@index([contactId])
+  @@map("dispatch_attempts")
+}
+
+model ContactImportBatch {
+  id             String            @id @default(uuid()) @db.Uuid
+  userId         String            @map("user_id") @db.Uuid
+  user           User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  campaignId     String            @map("campaign_id") @db.Uuid
+  campaign       Campaign          @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  status         ImportBatchStatus @default(preview)
+  sourceFileName String?           @map("source_file_name")
+  validCount     Int               @default(0) @map("valid_count")
+  invalidCount   Int               @default(0) @map("invalid_count")
+  duplicateCount Int               @default(0) @map("duplicate_count")
+  expiresAt      DateTime          @map("expires_at")
+  confirmedAt    DateTime?         @map("confirmed_at")
+  createdAt      DateTime          @default(now()) @map("created_at")
+  updatedAt      DateTime          @updatedAt @map("updated_at")
+  rows           ContactImportRow[]
+
+  @@index([campaignId])
+  @@index([expiresAt])
+  @@map("contact_import_batches")
+}
+
+model ContactImportRow {
+  id              String          @id @default(uuid()) @db.Uuid
+  batchId         String          @map("batch_id") @db.Uuid
+  batch           ContactImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  rowNumber       Int             @map("row_number")
+  status          ImportRowStatus
+  name            String?
+  phone           String?
+  normalizedPhone String?         @map("normalized_phone")
+  email           String?
+  tags            Json            @default("[]") @db.JsonB
+  customFields    Json            @default("{}") @map("custom_fields") @db.JsonB
+  errorMessage    String?         @map("error_message")
+  rawPayload      Json            @map("raw_payload") @db.JsonB
+  createdAt       DateTime        @default(now()) @map("created_at")
+
+  @@index([batchId, status])
+  @@map("contact_import_rows")
+}
